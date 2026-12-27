@@ -90,7 +90,7 @@ def _language_from_filename(source_name: str) -> str:
 
 
 def _build(name: str, src: str, srcdir: str, library_dirs: list[str], include_dirs: list[str], libraries: list[str],
-           ccflags: list[str], language: str = "c") -> str:
+           ccflags: list[str], language: str = "c", *, use_openmp: bool = True) -> str:
     if impl := knobs.build.impl:
         return impl(name, src, srcdir, library_dirs, include_dirs, libraries)
     suffix = sysconfig.get_config_var('EXT_SUFFIX')
@@ -127,7 +127,7 @@ def _build(name: str, src: str, srcdir: str, library_dirs: list[str], include_di
     # CPU backend uses C++ (driver.cpp). Some old version compilers need a specific C++17 flag.
     if src.endswith(".cpp") or src.endswith(".cc"):
         cc_cmd += ["-std=c++17"]
-        if not os.environ.get("TRITON_DISABLE_OPENMP", None):
+        if use_openmp and not os.environ.get("TRITON_DISABLE_OPENMP", None):
             libomp_path = os.environ.get("TRITON_LOCAL_LIBOMP_PATH", None)
             if _is_apple_clang():
                 if libomp_path:

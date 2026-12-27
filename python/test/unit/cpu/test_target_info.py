@@ -235,3 +235,28 @@ def test_get_sve_vector_bits(monkeypatch, prctl_value, expected):
     monkeypatch.setattr(target_info.platform, "system", lambda: "Linux")
     monkeypatch.setattr(target_info.platform, "machine", lambda: "aarch64")
     assert target_info.get_sve_vector_bits(lambda *_: prctl_value) == expected
+
+
+@pytest.mark.parametrize("available", [False, True])
+def test_linux_launcher_openmp(monkeypatch, available):
+    from triton.backends.cpu import driver
+
+    calls = []
+
+    def probe(cmd, **kwargs):
+        calls.append(cmd)
+        assert "-fopenmp" in cmd and b"omp.h" in kwargs["input"]
+        return driver.subprocess.CompletedProcess(cmd, 0 if available else 1)
+
+    monkeypatch.setattr(driver.sys, "platform", "linux")
+    monkeypatch.setattr(driver, "_find_compiler", lambda language: "test-cc")
+    monkeypatch.setattr(driver.subprocess, "run", probe)
+    monkeypatch.delenv("TRITON_DISABLE_OPENMP", raising=False)
+    try:
+        assert driver._launcher_openmp() is available
+        assert driver._launcher_openmp() is available
+        monkeypatch.setenv("TRITON_DISABLE_OPENMP", "1")
+        assert not driver._launcher_openmp()
+        assert len(calls) == 1
+    finally:
+        driver._has_openmp.cache_clear()
