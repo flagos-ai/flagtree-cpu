@@ -19,7 +19,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <omp.h>
 
 #if defined(_MSC_VER)
 #define EXPORT __declspec(dllexport)

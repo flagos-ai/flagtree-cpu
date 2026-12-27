@@ -24,7 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <omp.h>
+#include "parallel.h"
 #include <vector>
 
 #if defined(_MSC_VER)
@@ -101,8 +101,8 @@ EXPORT void sdot_gemv_m1_prepacked(const int8_t *A,
 
   #pragma omp parallel
   {
-    int nt = omp_get_num_threads();
-    int tid = omp_get_thread_num();
+    int nt = triton_cpu::teamSize();
+    int tid = triton_cpu::threadId();
     int64_t chunk = (N4 + nt - 1) / nt;
     int64_t start = tid * chunk;
     int64_t count = chunk;
@@ -204,8 +204,8 @@ EXPORT void sdot_gemv_m1_fused_bf16(const uint16_t *x_bf16,
 
   #pragma omp parallel
   {
-    int nt = omp_get_num_threads();
-    int tid = omp_get_thread_num();
+    int nt = triton_cpu::teamSize();
+    int tid = triton_cpu::threadId();
     int64_t chunk_n4 = (N4 + nt - 1) / nt;
     int64_t start_n4 = tid * chunk_n4;
     int64_t count_n4 = chunk_n4;
@@ -298,8 +298,8 @@ EXPORT void sdot_gemv_m1_w4_fused_bf16(const uint16_t *x_bf16,
 
   #pragma omp parallel
   {
-    int nt = omp_get_num_threads();
-    int tid = omp_get_thread_num();
+    int nt = triton_cpu::teamSize();
+    int tid = triton_cpu::threadId();
     int64_t chunk_n4 = (N4 + nt - 1) / nt;
     int64_t start_n4 = tid * chunk_n4;
     int64_t count_n4 = chunk_n4;
@@ -479,8 +479,8 @@ EXPORT void sdot_gemv_m1_q4_0_fused_bf16(const uint16_t *x_bf16,
 
   #pragma omp parallel
   {
-    int nt = omp_get_num_threads();
-    int tid = omp_get_thread_num();
+    int nt = triton_cpu::teamSize();
+    int tid = triton_cpu::threadId();
     int64_t chunk_n4 = (N4 + nt - 1) / nt;
     int64_t start_n4 = tid * chunk_n4;
     int64_t count_n4 = chunk_n4;

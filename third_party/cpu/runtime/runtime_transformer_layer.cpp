@@ -17,7 +17,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#include <omp.h>
+#include "parallel.h"
 
 #if defined(__GNUC__)
 #define EXPORT __attribute__((visibility("default")))
@@ -134,8 +134,8 @@ static void gemv_int8_bf16(const uint16_t *x_bf16, int64_t K,
 
   #pragma omp parallel
   {
-    int nt = omp_get_num_threads();
-    int tid = omp_get_thread_num();
+    int nt = triton_cpu::teamSize();
+    int tid = triton_cpu::threadId();
     int64_t chunk = (N4 + nt - 1) / nt;
     int64_t s = tid * chunk, c = chunk;
     if (s + c > N4) c = N4 - s;
@@ -270,8 +270,8 @@ static void fused_mlp_full(
   /* Gate + Up GEMV + SWIGLU (OMP parallel) */
   #pragma omp parallel
   {
-    int nt = omp_get_num_threads();
-    int tid = omp_get_thread_num();
+    int nt = triton_cpu::teamSize();
+    int tid = triton_cpu::threadId();
     int64_t chunk = (N4 + nt - 1) / nt;
     int64_t start = tid * chunk, count = chunk;
     if (start + count > N4) count = N4 - start;
@@ -320,8 +320,8 @@ static void fused_mlp_full(
   int32_t *down_acc = down_acc_vec.data();
   #pragma omp parallel
   {
-    int nt = omp_get_num_threads();
-    int tid = omp_get_thread_num();
+    int nt = triton_cpu::teamSize();
+    int tid = triton_cpu::threadId();
     int64_t chunk = (DN4 + nt - 1) / nt;
     int64_t s = tid * chunk, c = chunk;
     if (s + c > DN4) c = DN4 - s;
@@ -413,8 +413,8 @@ EXPORT void fused_transformer_decode_layer(
 
     #pragma omp parallel
     {
-      int nt = omp_get_num_threads();
-      int tid = omp_get_thread_num();
+      int nt = triton_cpu::teamSize();
+      int tid = triton_cpu::threadId();
       /* Q proj */
       { int64_t ch = (q_N4+nt-1)/nt, s = tid*ch, c = std::min(ch, q_N4-s);
         if (s < q_N4 && c > 0)

@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#include <omp.h>
+#include "parallel.h"
 
 #if defined(__GNUC__)
 #define EXPORT __attribute__((visibility("default")))
@@ -81,8 +81,8 @@ EXPORT void fused_mlp_bf16(
   /* Step 2+3: gate SDOT + up SDOT + SWIGLU (K-outer, N-range per thread) */
   #pragma omp parallel
   {
-    int nt = omp_get_num_threads();
-    int tid = omp_get_thread_num();
+    int nt = triton_cpu::teamSize();
+    int tid = triton_cpu::threadId();
     int64_t chunk = (N4 + nt - 1) / nt;
     int64_t start = tid * chunk;
     int64_t count = chunk;
