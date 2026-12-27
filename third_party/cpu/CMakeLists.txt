@@ -56,8 +56,57 @@ if(xsmm_FOUND)
   set(TRITON_CPU_RUNTIME_LIBS ${TRITON_CPU_RUNTIME_LIBS} ${LIBXSMM})
 endif()
 
+# TLE-CPU NEON runtime for ARM64 (route C: raw_call micro-kernels)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+  set(TRITON_CPU_RUNTIME_SOURCES ${TRITON_CPU_RUNTIME_SOURCES}
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_sdot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_swiglu.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_flash_attn_decode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_fused_mlp.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_transformer_layer.cpp)
+  # The micro-kernels use NEON SDOT (vdotq_s32 -> +dotprod) and INT8 MMLA
+  # (vmmla -> +i8mm); without these the guarded real implementations fall
+  # back to empty stubs. Linux/O6N keeps the arm64-backend armv9-a+sve2 ISA;
+  # macOS arm64 (Apple clang) uses an armv8.6-a fixed-mode equivalent.
+  if(APPLE)
+    set(TLE_CPU_RUNTIME_ARCH "armv8.6-a+dotprod+i8mm")
+  else()
+    set(TLE_CPU_RUNTIME_ARCH "armv9-a+sve2+i8mm+bf16+fp16+dotprod")
+  endif()
+  set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_sdot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_swiglu.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_flash_attn_decode.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_fused_mlp.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/runtime_transformer_layer.cpp
+    PROPERTIES COMPILE_FLAGS "-march=${TLE_CPU_RUNTIME_ARCH}")
+endif()
+
 add_library(TritonCPURuntime SHARED ${TRITON_CPU_RUNTIME_SOURCES})
 target_link_libraries(TritonCPURuntime PRIVATE ${TRITON_CPU_RUNTIME_LIBS})
+# A serial build still exports the same TLE entry points.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64" AND
+   NOT TRITON_DISABLE_OPENMP AND "$ENV{TRITON_DISABLE_OPENMP}" STREQUAL "")
+  if(APPLE)
+    # Apple clang ships no OpenMP. PyTorch already loads its own libomp; linking a
+    # second copy (e.g. Homebrew) triggers OMP Error #15 (duplicate runtime) and a
+    # segfault. Instead compile against the OpenMP header but leave the omp symbols
+    # undefined, resolving them at load time from torch's libomp via dynamic_lookup.
+    find_path(LIBOMP_INCLUDE_DIR omp.h
+      HINTS "$ENV{TRITON_LOCAL_LIBOMP_PATH}/include"
+      PATHS /opt/homebrew/opt/libomp/include /usr/local/opt/libomp/include)
+    if(LIBOMP_INCLUDE_DIR)
+      target_include_directories(TritonCPURuntime PRIVATE ${LIBOMP_INCLUDE_DIR})
+      target_compile_options(TritonCPURuntime PRIVATE -Xclang -fopenmp)
+      target_link_options(TritonCPURuntime PRIVATE "-Wl,-undefined,dynamic_lookup")
+    endif()
+  else()
+    find_package(OpenMP QUIET COMPONENTS CXX)
+    if(OpenMP_CXX_FOUND)
+      target_link_libraries(TritonCPURuntime PRIVATE OpenMP::OpenMP_CXX)
+    endif()
+  endif()
+endif()
 
 # Build and link sleef
 set(SLEEF_BUILD_SHARED_LIBS ON CACHE BOOL "Build sleef shared lib" FORCE)

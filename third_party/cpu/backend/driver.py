@@ -1,13 +1,17 @@
-import os
+import functools
 import hashlib
 import importlib
 import importlib.resources
+import os
+import subprocess
+import sys
 import tempfile
 import time
 
 import triton
 import triton._C
-from triton.runtime.build import _build
+from triton import knobs
+from triton.runtime.build import _build, _find_compiler
 from triton.runtime.cache import get_cache_manager
 from triton.backends.driver import DriverBase
 from triton.backends.compiler import GPUTarget
@@ -38,8 +42,29 @@ if os.path.exists(sys_lib_dir):
     library_dirs.append(sys_lib_dir)
 
 
+@functools.lru_cache(maxsize=None)
+def _has_openmp(cc):
+    # The JIT compiler can differ from the one that built the wheel. Check
+    # both omp.h and the runtime before compiling a Linux CPU launcher.
+    cmd = [cc, "-x", "c++", "-std=c++17", "-fopenmp", "-", "-o", os.devnull]
+    cmd.extend(f"-I{path}" for path in include_dirs)
+    cmd.extend(f"-L{path}" for path in library_dirs)
+    probe = b"#include <omp.h>\nint main() { return omp_get_max_threads(); }\n"
+    return subprocess.run(cmd, input=probe, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def _launcher_openmp():
+    if os.environ.get("TRITON_DISABLE_OPENMP"):
+        return False
+    if sys.platform != "linux" or knobs.build.impl:
+        return True
+    return _has_openmp(_find_compiler("c"))
+
+
 def compile_module_from_src(src, name):
-    key = hashlib.md5(src.encode("utf-8")).hexdigest()
+    use_openmp = _launcher_openmp()
+    # A serial launcher must not shadow a parallel one in the shared cache.
+    key = hashlib.md5(f"{use_openmp}:{src}".encode("utf-8")).hexdigest()
     cache = get_cache_manager(key)
     cache_path = cache.get_file(f"{name}.so")
     if cache_path is None:
@@ -47,7 +72,8 @@ def compile_module_from_src(src, name):
             src_path = os.path.join(tmpdir, "main.cpp")
             with open(src_path, "w") as f:
                 f.write(src)
-            so = _build(name, src_path, tmpdir, library_dirs, include_dirs, libraries, ccflags)
+            so = _build(name, src_path, tmpdir, library_dirs, include_dirs, libraries.copy(), ccflags,
+                        use_openmp=use_openmp)
             with open(so, "rb") as f:
                 cache_path = cache.put(f.read(), f"{name}.so", binary=True)
     import importlib.util
