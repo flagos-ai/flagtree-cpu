@@ -57,7 +57,7 @@ jobs:
           docker container prune -f
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # The LATEST_DATE here should be kept in sync with the one in Patch setup.py
       - id: check-version
